@@ -1,0 +1,16 @@
+{
+  "name": "mtg-local-table",
+  "version": "0.1.0",
+  "description": "The Table: multiplayer Commander in the browser, with join codes",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  }
+}

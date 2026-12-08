@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Table</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect x=%226%22 y=%222%22 width=%2220%22 height=%2228%22 rx=%223%22 fill=%22%23c9a24a%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <main id="table">
+    <div id="battlefield"></div>
+    <div id="panel" hidden></div>
+    <div id="selstats" hidden></div>
+    <div id="pool" hidden></div>
+  </main>
+
+  <aside id="sidebar">
+    <div class="side-head">
+      <span class="brand">The Table</span>
+      <span id="turnInfo"></span>
+    </div>
+    <div id="log"></div>
+    <form class="chatForm"><input placeholder="Chat with the table…" maxlength="300" autocomplete="off"><button>Send</button></form>
+  </aside>
+
+  <section id="home">
+    <div id="handwrap">
+      <div id="mullbar" hidden></div>
+      <div id="hand" data-drop="hand"></div>
+      <div id="handbar"><button data-ui="pool" id="poolBtn" title="Your mana pool (only you can see it)">Pool</button><span id="poolSum"></span></div>
+    </div>
+    <div id="libpile" class="pile" data-drop="library" title="Click to draw · right-click for more"></div>
+    <div id="gypile" class="pile" data-drop="graveyard" title="Click to open your graveyard"></div>
+    <div id="expile" class="pile" data-drop="exile" title="Click to open your exile"></div>
+    <div id="cmdzone" data-drop="command"><div class="zlabel">Command</div><div class="zcards"></div></div>
+    <div id="homebtns">
+      <button data-ui="newTurn" class="primary" title="Highlights you, untaps your permanents and draws a card">New Turn</button>
+      <button data-ui="menu" id="menuBtn">Menu</button>
+    </div>
+  </section>
+</div>
+
+<div id="lobby" hidden>
+  <div id="lobbyMain">
+    <header class="lobby-bar">
+      <div class="lobby-title"><span class="brand big">The Table</span><span class="lobby-sub">Lobby</span>
+        <span class="codebox" title="Share this code so friends can join">Match code <b id="lobbyCode"></b></span>
+        <button data-ui="copyInvite" id="copyInvite">Copy invite link</button></div>
+      <div class="lobby-actions">
+        <button data-ui="decksChoose" class="primary">Choose commander</button>
+        <button data-ui="decksLibrary">Deck library</button>
+        <button data-ui="startMatch" id="startBtn" class="start" hidden>Start match</button>
+        <span id="lobbyWait"></span>
+      </div>
+    </header>
+    <div id="room"></div>
+    <div id="lobbyHint"></div>
+  </div>
+  <aside id="lobbyChat">
+    <div class="side-head"><span class="brand">Chat</span><span id="lobbyCount" class="muted"></span></div>
+    <div id="chatList"></div>
+    <form class="chatForm"><input placeholder="Say something…" maxlength="300" autocomplete="off"><button>Send</button></form>
+  </aside>
+</div>
+
+<div id="opening" hidden>
+  <div class="op-inner">
+    <h2>Opening hand</h2>
+    <div class="op-btns">
+      <button class="primary big" data-ui="playHand">Play hand</button>
+      <button class="big" data-ui="mull" id="mullBtn">Mulligan (0)</button>
+    </div>
+    <div id="opNote"></div>
+    <div id="opHand" class="op-hand" data-op="hand"></div>
+    <div id="opBottom" class="op-drop" data-op="bottom">
+      <div class="op-drop-label">Bottom of library <b id="opCount"></b></div>
+      <div class="op-drop-cards"></div>
+    </div>
+    <div id="opOthers"></div>
+  </div>
+</div>
+
+<div id="decks" hidden>
+  <div class="dbox">
+    <div class="dhead">
+      <div class="tabs">
+        <button data-tab="choose">Choose a deck</button>
+        <button data-tab="library">Deck library</button>
+        <button data-tab="table">Table</button>
+      </div>
+      <button data-ui="decksClose">Close</button>
+    </div>
+    <div id="dbody"></div>
+  </div>
+</div>
+
+<div id="winner" hidden></div>
+
+<div id="layer"></div>
+<div id="zoom" hidden></div>
+<div id="menu" hidden></div>
+<div id="modal" hidden></div>
+<div id="toast" hidden></div>
+
+<div id="join" hidden>
+  <form id="joinForm">
+    <h1>The Table</h1>
+    <p>Commander with your friends, wherever they are.</p>
+    <input id="joinName" placeholder="Your name" maxlength="24" autocomplete="off">
+    <div class="join-split">
+      <section>
+        <h4>Join a match</h4>
+        <input id="joinCode" placeholder="Match code" maxlength="8" autocomplete="off" spellcheck="false">
+        <button class="primary" id="joinBtn">Join</button>
+      </section>
+      <div class="join-or">or</div>
+      <section>
+        <h4>Start a new one</h4>
+        <p class="muted">You'll be the host and get a code to share.</p>
+        <button type="button" id="createBtn">Create a match</button>
+      </section>
+    </div>
+    <div id="joinErr"></div>
+  </form>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
