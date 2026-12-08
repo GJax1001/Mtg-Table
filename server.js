@@ -63,6 +63,7 @@ function createRoom() {
 }
 // The match creator hosts. If they're away, the next connected player in seat order stands in.
 function effectiveHost(room) {
+  if (!room.players[room.hostPid]) room.hostPid = room.order.find(p => room.players[p] && room.players[p].connected) || room.order[0] || null;
   const h = room.players[room.hostPid];
   if (h && h.connected) return room.hostPid;
   return room.order.find(p => room.players[p] && room.players[p].connected) || room.hostPid;
@@ -432,14 +433,14 @@ function checkMatchOver() {
 
 // ---------------------------------------------------------------- undo (each player's own last action)
 const UNDOABLE = new Set(['move', 'tap', 'tapAll', 'untapAll', 'flip', 'faceDown', 'copy', 'createToken', 'createMarker', 'marker', 'counter',
-  'clearCounters', 'ptAdj', 'ptAdd', 'ptClear', 'attach', 'detach', 'control', 'delete', 'life', 'poison', 'cmd', 'newTurn', 'draw',
+  'clearCounters', 'ptAdj', 'ptAdd', 'ptClear', 'attach', 'detach', 'control', 'delete', 'life', 'poison', 'cmd', 'newTurn', 'endTurn', 'draw',
   'shuffle', 'libTopTo', 'drawRandom', 'tax', 'eliminate', 'resign']);
 const undoMap = new Map();
 function undoStackOf() { const code = als.getStore().code; if (!undoMap.has(code)) undoMap.set(code, []); return undoMap.get(code); }
 const UNDO_LABELS = { move: 'moved cards', tap: 'tapped', tapAll: 'tapped all', untapAll: 'untapped all', flip: 'transformed', faceDown: 'face down',
   copy: 'copied', createToken: 'token', createMarker: 'counter', marker: 'counter', counter: 'counters', clearCounters: 'counters',
   ptAdj: 'power/toughness', ptAdd: 'power/toughness', ptClear: 'power/toughness', attach: 'attached', detach: 'detached', control: 'control',
-  delete: 'removed', life: 'life', poison: 'poison', cmd: 'commander damage', newTurn: 'new turn', draw: 'drew', shuffle: 'shuffled',
+  delete: 'removed', life: 'life', poison: 'poison', cmd: 'commander damage', newTurn: 'new turn', endTurn: 'ended turn', draw: 'drew', shuffle: 'shuffled',
   libTopTo: 'milled', drawRandom: 'drew', tax: 'commander tax', eliminate: 'eliminated', resign: 'resigned' };
 const PLAYER_STATE = ['life', 'poison', 'cmdDmg', 'resigned', 'eliminated', 'wins', 'lastWinner', 'phase', 'mulligans'];
 function snapshot() {
@@ -558,6 +559,29 @@ async function handle(pid, a, ctx = {}) {
     }
     case 'shuffle': shuffle(game.zones[pid].library); addLog(pid, `${me.name} shuffled their library`); return {};
 
+    case 'endTurn': {
+      if (game.stage !== 'game') throw new Error('There’s no match running');
+      const cur = game.turn.playerId;
+      if (cur && cur !== pid && !ctx.isHost) throw new Error(`It’s ${pName(cur)}’s turn. Only they (or the host) can end it.`);
+      // Seat order (join order), skipping anyone not dealt in or already out.
+      const seated = game.order.filter(p => game.players[p] && game.players[p].phase !== 'idle');
+      const alive = seated.filter(p => !game.players[p].resigned && !game.players[p].eliminated);
+      if (!alive.length) throw new Error('Nobody is left to take a turn');
+      let next = null;
+      const i = seated.indexOf(cur);
+      for (let k = 1; k <= seated.length; k++) { const p = seated[(i + k) % seated.length]; if (alive.includes(p)) { next = p; break; } }
+      if (!next) next = alive[0];
+      const np = game.players[next];
+      if (cur && game.players[cur]) addLog(pid, cur === pid ? `${me.name} ended their turn` : `${me.name} (host) ended ${pName(cur)}’s turn`);
+      game.turn.number += 1;
+      game.turn.playerId = next;
+      for (const c of Object.values(game.cards)) if (c.zone === 'battlefield' && c.controller === next) c.tapped = false;
+      if (np.phase === 'deciding') { np.phase = 'playing'; np.bottomNeeded = 0; }
+      const got = drawN(next, 1);
+      addLog(next, `Turn ${game.turn.number} · ${np.name}`, { divider: true });
+      addLog(next, `${np.name} untapped and ${got ? 'drew a card' : 'had nothing to draw'}`);
+      return {};
+    }
     case 'newTurn': {
       game.turn.number += 1;
       game.turn.playerId = pid;
@@ -952,13 +976,19 @@ async function handle(pid, a, ctx = {}) {
     case 'removePlayer': {
       const t = game.players[a.pid];
       if (!t) return {};
-      if (t.connected && a.pid !== pid) throw new Error('That player is still connected');
+      const self = a.pid === pid;
+      if (!self && !ctx.isHost) throw new Error('Only the host can remove other players');
       for (const c of Object.values(game.cards)) if (c.owner === a.pid) { detachAll(c); delete game.cards[c.iid]; }
       for (const c of Object.values(game.cards)) if (c.controller === a.pid) c.controller = c.owner;
       delete game.players[a.pid]; delete game.zones[a.pid];
       game.order = game.order.filter(p => p !== a.pid);
       if (game.turn.playerId === a.pid) game.turn.playerId = null;
-      addLog(pid, `${t.name} left the table`);
+      if (game.hostPid === a.pid) game.hostPid = null; // the next player in seat order takes over
+      addLog(pid, self ? `${t.name} left the match` : `${me.name} removed ${t.name} from the match`);
+      // Send the removed player back to the join screen
+      for (const s of io.of('/').sockets.values()) {
+        if (s.data.code === game.code && s.data.pid === a.pid) { s.emit('removed', { byHost: !self }); s.data.code = null; s.data.pid = null; }
+      }
       return {};
     }
     default:

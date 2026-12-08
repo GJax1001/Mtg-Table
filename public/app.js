@@ -45,7 +45,7 @@ function toast(msg) { const t = $('#toast'); t.classList.remove('ok'); t.textCon
 // ------------------------------------------------------------------ connection
 let myName = null; // asked for every time the page opens; only kept for automatic reconnects
 let myCode = null;
-const urlCode = (new URLSearchParams(location.search).get('m') || '').toUpperCase();
+let urlCode = (new URLSearchParams(location.search).get('m') || '').toUpperCase();
 function join(name, { code, create } = {}) {
   const pid = code ? store('mtg.pid.' + code) : null; // keeps your seat if you refresh mid-match
   $('#joinErr').textContent = '';
@@ -82,6 +82,18 @@ $('#joinForm').addEventListener('submit', e => {
 $('#joinCode').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase(); $('#joinBtn').textContent = 'Join'; });
 $('#createBtn').addEventListener('click', () => { const n = needName(); if (n) join(n, { create: true }); });
 socket.on('disconnect', () => toast('Lost the connection to the table. Reconnecting…'));
+// Back to the join screen, either by leaving or by being removed by the host.
+function backToJoin(message) {
+  if (myCode) store('mtg.pid.' + myCode, '');
+  ME = null; myCode = null; S = null; urlCode = '';
+  const u = new URL(location.href); u.searchParams.delete('m'); history.replaceState(null, '', u);
+  closeDecks(); closeMenu(); closeZoom();
+  $('#lobby').hidden = true; $('#app').hidden = true; $('#opening').hidden = true; $('#winner').hidden = true;
+  $('#joinCode').value = '';
+  showJoin();
+  $('#joinErr').textContent = message || '';
+}
+socket.on('removed', r => backToJoin(r && r.byHost ? 'The host removed you from that match.' : ''));
 socket.on('catalog', c => { CAT = c || {}; for (const k in els) els[k]._sig = null; lastLogRev = -1; if (S && !drag && !box) render(); });
 socket.on('state', st => { if (drag || box) { pending = st; return; } S = st; render(); });
 
@@ -191,8 +203,14 @@ function render() {
   const tp = S.players[S.turn.playerId];
   const nx = S.players[nextPlayer()];
   $('#turnInfo').innerHTML = tp ? `Turn ${S.turn.number} · <b style="--tc:${tp.color}">${esc(tp.name)}</b>${nx && nx !== tp ? ` · next <b style="--tc:${nx.color}">${esc(nx.name)}</b>` : ''}` : 'No turns yet';
-  const nt = $('[data-ui=newTurn]');
-  if (nt) nt.classList.toggle('glow', nextPlayer() === ME && S.turn.playerId !== ME);
+  const et = $('#endTurnBtn');
+  if (et) {
+    const mine = S.turn.playerId === ME;
+    et.classList.toggle('glow', mine && S.stage === 'game');
+    et.classList.toggle('idle', !mine && !S.isHost);
+    et.title = mine ? 'End your turn: the next player untaps and draws (N)'
+      : S.isHost ? `It’s ${tp ? tp.name : 'nobody'}’s turn. As host you can end it for them.` : `It’s ${tp ? tp.name : 'nobody'}’s turn`;
+  }
 }
 function roman(n) {
   const map = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
@@ -553,7 +571,7 @@ function renderDecks() {
     const seatHtml = S.order.filter(p => S.players[p]).map((p, i) => {
       const q = S.players[p];
       return `<div class="seat"><span class="muted">${i + 1}.</span><i style="background:${q.color}"></i>${esc(q.name)}${p === ME ? ' (you)' : ''}${q.isHost ? ' <span class="hosttag">host</span>' : ''} <span class="muted">${q.connected ? esc(q.deckName || '') : 'away'}</span>` +
-        (!q.connected || p === ME ? `<button data-ui="kick" data-pid="${p}" style="margin-left:auto;padding:1px 8px">${p === ME ? 'Leave' : 'Remove'}</button>` : '') + '</div>';
+        (p === ME || S.isHost ? `<button data-ui="kick" data-pid="${p}" style="margin-left:auto;padding:1px 8px">${p === ME ? 'Leave' : 'Remove'}</button>` : '') + '</div>';
     }).join('');
     setHtml($('#seatList'), seatHtml);
     const m = S.players[ME];
@@ -603,6 +621,7 @@ function renderLobby() {
       <div class="avatar" style="--pc:${p.color};${art ? `background-image:url('${art}')` : ''}">${art ? '' : `<span>${esc(p.name.slice(0, 1).toUpperCase())}</span>`}</div>
       <div class="bname" style="color:${p.color}">${esc(p.name)}${p.wins ? ` <span class="roman">${roman(p.wins)}</span>` : ''}${pid === ME ? ' <i>(you)</i>' : ''}</div>
       <div class="bdeck">${ready ? esc(p.deckName || 'Deck chosen') : 'choosing a deck…'}</div>
+      ${S.isHost && pid !== ME ? `<button class="bkick" data-ui="kickPlayer" data-pid="${pid}" title="Remove ${esc(p.name)} from the match">✕</button>` : ''}
       <div class="btags">${p.isHost ? '<span class="hosttag">host</span>' : ''}${ready ? '<span class="readytag">ready</span>' : ''}${p.connected ? '' : '<span class="awaytag">away</span>'}</div>`;
     setHtml(b, html);
     b.classList.toggle('me', pid === ME);
@@ -790,7 +809,7 @@ const HELP_HTML = `<div class="ph-head"><b>Controls</b><span class="muted">Hotke
 <div><span>Move</span><kbd>drag</kbd></div>
 <div><span>Select several</span><kbd>ctrl+click · drag on empty field</kbd></div>
 <div><span>Undo your last action</span><kbd>Ctrl+Z</kbd></div>
-<div><span>New turn</span><kbd>N</kbd></div>
+<div><span>End your turn</span><kbd>N</kbd></div>
 <div><span>Draw a card</span><kbd>D</kbd></div>
 <div><span>To graveyard</span><kbd>G</kbd></div>
 <div><span>To exile</span><kbd>E</kbd></div>
@@ -1528,7 +1547,7 @@ async function uiAction(k, el, e) {
     case 'start': act('startGame'); break;
     case 'mull': act('mulligan'); break;
     case 'keep': act('keep'); break;
-    case 'newTurn': act('newTurn'); break;
+    case 'endTurn': act('endTurn'); break;
     case 'menu': { const r = el.getBoundingClientRect(); showMenu(mainMenuItems(), r.right - 230, r.top, true); break; }
     case 'pool': togglePool(); break;
     case 'poolEmpty': for (const k of MANA) if (k.key !== 'E') pool[k.key] = 0; savePool(); renderPool(); break;
@@ -1584,7 +1603,21 @@ async function uiAction(k, el, e) {
         setTimeout(() => { if (el.isConnected && el.dataset.armed) { delete el.dataset.armed; el.textContent = 'Reset whole table'; } }, 3000);
       }
       break;
-    case 'kick': act('removePlayer', { pid: el.dataset.pid }); break;
+    case 'kick':
+    case 'kickPlayer': {
+      const pid = el.dataset.pid, q = S.players[pid];
+      if (!q) break;
+      if (pid === ME) { uiAction('leaveLobby'); break; }
+      if (await confirmBox(`Remove ${q.name}?`, S.stage === 'lobby' ? 'They’ll go back to the join screen. They can rejoin with the code.' : 'Their cards leave the table and they go back to the join screen.', 'Remove')) act('removePlayer', { pid });
+      break;
+    }
+    case 'leaveLobby': {
+      const inMatch = S && S.stage !== 'lobby';
+      if (!await confirmBox(inMatch ? 'Leave this match?' : 'Leave the lobby?', inMatch ? 'Your cards leave the table. You can rejoin with the code, but you’ll start over.' : 'You can rejoin later with the same code.', 'Leave')) break;
+      const r = await act('removePlayer', { pid: ME });
+      if (r.ok) backToJoin('');
+      break;
+    }
   }
 }
 
@@ -1613,7 +1646,7 @@ document.addEventListener('pointerover', e => {
 });
 const topOf = zone => { const a = S && S.zones[ME] && S.zones[ME][zone]; return Array.isArray(a) && a.length ? a[a.length - 1] : null; };
 function handleHotkey(k) {
-  if (k === 'n') return act('newTurn');
+  if (k === 'n') return S.turn.playerId === ME ? act('endTurn') : toast('It’s not your turn');
   if (k === 'd' && hoverPile !== 'gypile' && hoverPile !== 'expile') return act('draw', { n: 1 });
   if (hoverPile === 'libpile') {
     if (k === 'g') return act('libTopTo', { zone: 'graveyard', n: 1 });
@@ -1690,7 +1723,7 @@ function mainMenuItems() {
     ] },
     { label: 'Controls', fn: () => togglePanel({ type: 'help' }) },
     { label: `Invite link (code ${myCode})`, fn: () => uiAction('copyInvite') },
-    { label: 'Leave this match', fn: async () => { if (await confirmBox('Leave this match?', 'You can come back with the same code. Your seat is kept for a while.', 'Leave')) { const u = new URL(location.href); u.searchParams.delete('m'); location.href = u.toString(); } } },
+    { label: 'Leave this match', danger: true, fn: () => uiAction('leaveLobby') },
     { sep: true },
     meP && S.stage === 'game' && meP.phase !== 'idle' && !meP.resigned
       ? { label: 'Resign', danger: true, fn: async () => { if (await confirmBox('Resign this match?', 'Your section greys out and turns skip you. Your cards stay where they are.', 'Resign')) act('resign'); } }

@@ -36,7 +36,7 @@
     <div id="expile" class="pile" data-drop="exile" title="Click to open your exile"></div>
     <div id="cmdzone" data-drop="command"><div class="zlabel">Command</div><div class="zcards"></div></div>
     <div id="homebtns">
-      <button data-ui="newTurn" class="primary" title="Highlights you, untaps your permanents and draws a card">New Turn</button>
+      <button data-ui="endTurn" class="primary" id="endTurnBtn" title="Pass the turn: the next player untaps and draws a card (N)">End Turn</button>
       <button data-ui="menu" id="menuBtn">Menu</button>
     </div>
   </section>
@@ -47,7 +47,8 @@
     <header class="lobby-bar">
       <div class="lobby-title"><span class="brand big">The Table</span><span class="lobby-sub">Lobby</span>
         <span class="codebox" title="Share this code so friends can join">Match code <b id="lobbyCode"></b></span>
-        <button data-ui="copyInvite" id="copyInvite">Copy invite link</button></div>
+        <button data-ui="copyInvite" id="copyInvite">Copy invite link</button>
+        <button data-ui="leaveLobby" id="leaveLobby" class="danger">Leave lobby</button></div>
       <div class="lobby-actions">
         <button data-ui="decksChoose" class="primary">Choose commander</button>
         <button data-ui="decksLibrary">Deck library</button>

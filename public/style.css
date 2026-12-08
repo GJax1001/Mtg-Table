@@ -549,3 +549,12 @@ body.light .win-inner h1 { color: var(--text); }
 body.light .join-split section { background: rgba(255, 255, 255, .6); }
 body.light .codebox { background: #fbf3dc; }
 @media (max-width: 640px) { .join-split { grid-template-columns: 1fr; } .join-or { text-align: center; } }
+
+#leaveLobby { padding: 4px 10px; font-size: 12px; }
+.bkick {
+  position: absolute; top: -2px; right: 22px; width: 26px; height: 26px; padding: 0; border-radius: 50%; z-index: 3;
+  background: #2a0e0e; border-color: #8a3f3a; color: #ffd0cb; font-size: 12px; opacity: 0; transition: opacity .15s;
+}
+.blob:hover .bkick { opacity: 1; }
+
+#endTurnBtn.idle { opacity: .45; }
