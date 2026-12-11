@@ -118,17 +118,25 @@ function imgOf(c, size = 'normal') {
   return im ? proxied(im[size] || im.normal) : null;
 }
 const canFlip = c => { const i = infoOf(c); return !!(i && i.images && i.images.length > 1); };
+// Power/toughness with counters and adjustments. Wildcards like * or 1+* count as 0 (or the number
+// in front), and keep showing the * until something changes them; then the plain number shows.
 function ptOf(c) {
   let base;
   if (c.faceDown || c.hidden) base = { power: '2', toughness: '2' };
   else { base = faceOf(c); if (!base || base.power == null) return null; }
-  const n = v => { const x = parseInt(v, 10); return Number.isNaN(x) ? null : x; };
   const ctr = c.counters || {};
   const mod = (ctr['+1/+1'] || 0) - (ctr['-1/-1'] || 0);
   const adj = c.ptAdj || [0, 0];
   const dp = mod + adj[0], dt = mod + adj[1];
-  const p0 = n(base.power), t0 = n(base.toughness);
-  return { p: p0 == null ? null : p0 + dp, t: t0 == null ? null : t0 + dt, mod: Math.sign(dp + dt) };
+  const side = (raw, d) => {
+    const str = String(raw ?? '0');
+    const wild = str.includes('*');
+    const num = parseInt(str, 10);
+    const value = (Number.isNaN(num) ? 0 : num) + d;
+    return { value, label: wild && d === 0 ? str : String(value) };
+  };
+  const P = side(base.power, dp), T = side(base.toughness, dt);
+  return { p: P.value, t: T.value, pl: P.label, tl: T.label, mod: Math.sign(dp + dt) };
 }
 function fieldOf(c, depth = 0) {
   const host = c.attachedTo && S.cards[c.attachedTo];
@@ -160,7 +168,7 @@ function cardInner(c) {
         `<span class="ctr ${k === 'loyalty' ? 'loy' : ''}" data-ctr="${esc(k)}" title="${esc(k)}: click +1, right-click −1">${v}: ${esc(k === 'loyalty' ? 'Loyalty' : k)}</span>`).join('') + '</div>';
     }
     const pt = ptOf(c);
-    if (pt) html += `<div class="pt ${pt.mod > 0 ? 'up' : pt.mod < 0 ? 'down' : ''}">${pt.p ?? '?'}/${pt.t ?? '?'}</div>`;
+    if (pt) html += `<div class="pt ${pt.mod > 0 ? 'up' : pt.mod < 0 ? 'down' : ''}">${esc(pt.pl)}/${esc(pt.tl)}</div>`;
   }
   if (c.zone === 'command' && c.tax) html += `<div class="taxb" title="Commander tax">+${c.tax}</div>`;
   return html;
@@ -353,7 +361,12 @@ function renderHome(placed) {
   $('#home').classList.toggle('nome', !meP);
   if (!meP) return;
   const z = S.zones[ME] || { library: 0, hand: [], graveyard: [], exile: [], command: [] };
-  $('#libpile').innerHTML = `<div class="pile-card back"></div><div class="pile-n">${z.library}</div><div class="pile-l">Library</div>`;
+  const top = z.libTop && CAT[z.libTop.key];
+  const topImg = top && top.images && top.images[0];
+  const libHtml = (z.libTop
+    ? (topImg ? `<img class="pile-card" src="${proxied(topImg.normal)}" draggable="false" alt="">` : `<div class="pile-card ph">${esc(top ? top.name : 'Top card')}</div>`) + '<div class="topeye" title="Only you can see this">top card</div>'
+    : '<div class="pile-card back"></div>') + `<div class="pile-n">${z.library}</div><div class="pile-l">Library</div>`;
+  setHtml($('#libpile'), libHtml);
   const pileTop = arr => {
     const c = arr.length && S.cards[arr[arr.length - 1]];
     if (!c) return '<div class="pile-card empty"></div>';
@@ -737,14 +750,28 @@ function toggleStaged(iid, toBottom) {
   if (toBottom) staged.add(iid); else staged.delete(iid);
   renderOpening();
 }
-let libHold = null;
+let libHold = null, libHoldZoomed = false, libHoldIid = null;
 $('#panel').addEventListener('pointerdown', e => {
   const lc = e.target.closest('.lcard');
   if (!lc || e.button !== 0) return;
   const c = cardById(lc.dataset.liid);
-  libHold = setTimeout(() => { if (c) openZoom(c); }, HOLD_MS);
+  libHoldIid = lc.dataset.liid; libHoldZoomed = false;
+  libHold = setTimeout(() => { if (c) { libHoldZoomed = true; openZoom(c); } }, HOLD_MS);
 });
-document.addEventListener('pointerup', () => { if (libHold) { clearTimeout(libHold); libHold = null; if (!$('#zoom').classList.contains('persist')) closeZoom(); } });
+// Holding the library pile while its top card is face up reads that card.
+$('#libpile').addEventListener('pointerdown', e => {
+  const top = S && S.zones[ME] && S.zones[ME].libTop;
+  if (!top || e.button !== 0) return;
+  libHoldIid = null; libHoldZoomed = false;
+  libHold = setTimeout(() => { libHoldZoomed = true; swallowClick = true; openZoom({ key: top.key }); }, HOLD_MS);
+});
+document.addEventListener('pointerup', e => {
+  if (!libHold) return;
+  clearTimeout(libHold); libHold = null;
+  if (libHoldZoomed) { if (!$('#zoom').classList.contains('persist')) closeZoom(); return; }
+  // A plain click on a card in the search/peek window plays it.
+  if (libHoldIid && e.target.closest && e.target.closest(`.lcard[data-liid="${libHoldIid}"]`)) smartPlay([libHoldIid]);
+});
 let opHold = null;
 $('#opening').addEventListener('pointerdown', e => {
   const oc = e.target.closest('.ocard');
@@ -864,8 +891,7 @@ function renderSelStats() {
   for (const c of cs) {
     const pt = ptOf(c);
     if (!pt) continue;
-    if (pt.p == null || pt.t == null) unk = true;
-    p += pt.p || 0; t += pt.t || 0;
+    p += pt.p; t += pt.t;
   }
   boxEl.innerHTML = `<div class="ss-row"><span>Selected</span><b>${cs.length}</b></div>` +
     `<div class="ss-row"><span>Power</span><b>${p}${unk ? '+?' : ''}</b></div>` +
@@ -893,7 +919,7 @@ function openZoom(c, persist) {
   const meta = [];
   if (c.iid && c.zone === 'battlefield') {
     const pt = ptOf(c);
-    if (pt) meta.push(`<b>${pt.p ?? '?'}/${pt.t ?? '?'}</b>`);
+    if (pt) meta.push(`<b>${esc(pt.pl)}/${esc(pt.tl)}</b>`);
     for (const [k, v] of Object.entries(c.counters || {})) meta.push(`${esc(k)} ×${v}`);
     if (c.owner !== c.controller && S.players[c.owner]) meta.push(`owned by ${esc(S.players[c.owner].name)}`);
     if (c.tapped) meta.push('tapped');
@@ -1214,7 +1240,11 @@ async function askNumber(title, def) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-const mv = (ids, zone, pos) => act('move', { moves: ids.map(iid => ({ iid, zone, pos })) });
+const mv = (ids, zone, pos) => {
+  // A card shuffled back in from a peek window leaves the window, wherever it lands.
+  if (libView && libView.mode !== 'all' && zone === 'library' && pos === 'shuffle') libView.ids = libView.ids.filter(i => !ids.includes(i));
+  return act('move', { moves: ids.map(iid => ({ iid, zone, pos })) });
+};
 const moveToMenu = ids => [
   { label: 'Hand', fn: () => mv(ids, 'hand') },
   { label: 'Graveyard', fn: () => mv(ids, 'graveyard') },
@@ -1424,9 +1454,10 @@ async function openLib(mode, n) {
 }
 async function refreshLib() {
   if (!libView) return;
-  const r = await act('peekLibrary', { mode: libView.mode, ids: libView.mode === 'all' ? undefined : libView.ids, quiet: true });
+  const r = await act('peekLibrary', { mode: libView.mode, ids: libView.mode === 'all' ? undefined : libView.ids, n: libView.n, quiet: true });
   if (!r.ok || !libView) return;
   libView.cards = r.cards;
+  if (libView.mode !== 'all') libView.ids = r.cards.map(c => c.iid); // gone for good, even if it comes back later
   panelSig = '';
   render();
 }
@@ -1435,7 +1466,7 @@ function renderLibPanel(el) {
     : libView.mode === 'top' ? `Top ${libView.ids.length} of your library · top first` : `Bottom ${libView.ids.length} of your library · bottom first`;
   if (panelSig === 'lib') return;
   panelSig = 'lib';
-  el.innerHTML = `<div class="ph-head"><b>${esc(title)}</b><span class="muted">Right-click a card for options · hold to read${libView.mode === 'all' ? ' · closing shuffles your library' : ''}</span><button data-ui="close">${libView.mode === 'all' ? 'Close & shuffle' : 'Close'}</button></div>
+  el.innerHTML = `<div class="ph-head"><b>${esc(title)}</b><span class="muted">Click to play · hold to read · G/E/K/L/X/C on the hovered card · right-click for more${libView.mode === 'all' ? ' · closing shuffles your library' : ''}</span><button data-ui="close">${libView.mode === 'all' ? 'Close & shuffle' : 'Close'}</button></div>
     <div class="lib-grid">${libView.cards.map((c, i) => {
       const info = CAT[c.key] || {};
       const im = info.images && info.images[0];
@@ -1470,7 +1501,9 @@ document.addEventListener('contextmenu', e => {
       { label: 'Search library', fn: () => openLib('all') },
       { label: 'Peek at top X…', fn: async () => { const n = await askNumber('Look at how many from the top?', 3); if (n) openLib('top', n); } },
       { label: 'Peek at bottom X…', fn: async () => { const n = await askNumber('Look at how many from the bottom?', 3); if (n) openLib('bottom', n); } },
-      { label: 'Reveal top card', fn: () => act('revealTop') },
+      ...(S.zones[ME] && S.zones[ME].libTop
+        ? [{ label: 'Hide top card', fn: () => act('toggleTopVisible') }, { label: 'Reveal top card to everyone', fn: () => act('revealTop') }]
+        : [{ label: 'Look at top card', fn: () => act('toggleTopVisible') }]),
       { sep: true },
       { label: 'Mill X…', fn: async () => { const n = await askNumber('Mill how many?', 1); if (n) act('libTopTo', { zone: 'graveyard', n }); } },
       { label: 'Shuffle', hint: 'X', fn: () => act('shuffle') },
@@ -1640,9 +1673,12 @@ document.addEventListener('keydown', e => {
 // Hotkeys act on the card under the mouse (or the whole selection if that card is selected),
 // or on the top card of the pile under the mouse.
 let hoverPile = null;
+let hoverLib = null;
 document.addEventListener('pointerover', e => {
   const p = e.target.closest('#libpile, #gypile, #expile');
   hoverPile = p ? p.id : null;
+  const lc = e.target.closest('.lcard');
+  hoverLib = lc ? lc.dataset.liid : null;
 });
 const topOf = zone => { const a = S && S.zones[ME] && S.zones[ME][zone]; return Array.isArray(a) && a.length ? a[a.length - 1] : null; };
 function handleHotkey(k) {
@@ -1655,7 +1691,8 @@ function handleHotkey(k) {
     return;
   }
   let ids = null;
-  if (hoverPile === 'gypile' || hoverPile === 'expile') { const t = topOf(hoverPile === 'gypile' ? 'graveyard' : 'exile'); ids = t ? [t] : null; }
+  if (hoverLib && libView && panel && panel.type === 'lib' && libView.cards.some(c => c.iid === hoverLib)) ids = [hoverLib];
+  else if (hoverPile === 'gypile' || hoverPile === 'expile') { const t = topOf(hoverPile === 'gypile' ? 'graveyard' : 'exile'); ids = t ? [t] : null; }
   else if (hoverIid && S.cards[hoverIid] && els[hoverIid] && els[hoverIid].isConnected) {
     ids = S.cards[hoverIid].zone === 'battlefield' && sel.has(hoverIid) && sel.size > 1 ? [...sel] : [hoverIid];
   }

@@ -465,7 +465,7 @@ function startGame(pid) {
     game.zones[pid][c.zone].push(c.iid);
   }
   shuffle(game.zones[pid].library);
-  Object.assign(me, { life: START_LIFE, poison: 0, cmdDmg: {}, mulligans: 0, bottomNeeded: 0, phase: 'deciding', resigned: false, eliminated: false });
+  Object.assign(me, { life: START_LIFE, poison: 0, cmdDmg: {}, mulligans: 0, bottomNeeded: 0, phase: 'deciding', resigned: false, eliminated: false, showTop: false });
   for (const p of Object.values(game.players)) for (const k of Object.keys(p.cmdDmg || {})) if (!game.cards[k]) delete p.cmdDmg[k];
   drawN(pid, 7);
   addLog(pid, `${me.name} shuffled up and drew an opening hand of 7`);
@@ -650,7 +650,13 @@ async function handle(pid, a, ctx = {}) {
     case 'peekLibrary': {
       const lib = game.zones[pid].library;
       let ids;
-      if (Array.isArray(a.ids)) { const want = new Set(a.ids); ids = lib.filter(i => want.has(i)); if (a.mode === 'bottom') ids.reverse(); }
+      if (Array.isArray(a.ids)) {
+        // Refresh of a peek window: keep the original cards that are still within the top (or bottom) X.
+        // Cards moved elsewhere drop out, and nothing new slides in to replace them.
+        const want = new Set(a.ids), n = clampInt(a.n, 1, 999);
+        const region = a.mode === 'bottom' ? lib.slice(-n).reverse() : lib.slice(0, n);
+        ids = region.filter(i => want.has(i));
+      }
       else if (a.mode === 'top') ids = lib.slice(0, clampInt(a.n, 1, lib.length || 1));
       else if (a.mode === 'bottom') ids = lib.slice(-clampInt(a.n, 1, lib.length || 1)).reverse();
       else ids = lib.slice();
@@ -677,6 +683,11 @@ async function handle(pid, a, ctx = {}) {
       game.cards[iid].zone = 'hand';
       z.hand.push(iid);
       addLog(pid, `${me.name} drew a random card from their library`);
+      return {};
+    }
+    case 'toggleTopVisible': {
+      me.showTop = !me.showTop;
+      if (me.showTop) addLog(pid, `${me.name} is looking at the top card of their library`);
       return {};
     }
     case 'revealTop': {
@@ -1016,6 +1027,11 @@ function viewFor(pid, players, isHost = false) {
   const zones = {};
   for (const [p, z] of Object.entries(game.zones)) {
     zones[p] = { library: z.library.length, hand: p === pid ? z.hand : z.hand.length, graveyard: z.graveyard, exile: z.exile, command: z.command };
+    // Only the owner, and only while they've chosen to look at it, sees their top card.
+    if (p === pid && game.players[p] && game.players[p].showTop && z.library.length) {
+      const top = game.cards[z.library[0]];
+      zones[p].libTop = { iid: top.iid, key: top.key };
+    }
   }
   return { me: pid || null, players, order: game.order, cards, zones, turn: game.turn, log: game.log.slice(-250), logRev: game.logRev,
     library: librarySummary(), isHost, stage: game.stage, winner: game.winner || null, chat: game.chat.slice(-120), chatRev: game.chatRev };
